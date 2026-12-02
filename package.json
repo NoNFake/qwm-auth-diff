@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "fuckcode-auth-diff",
+  "version": "1.0.0",
+  "description": "FuckCode plugin: compare one HTTP request under two saved pentest sessions to spot IDOR / broken access control",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "bun test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NoNFake/auth-diff-plugin.git"
+  }
+}
