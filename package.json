@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "fuckcode-auth-diff",
+  "name": "@nonfake/qwm-auth-diff",
   "version": "1.0.0",
   "description": "FuckCode plugin: compare one HTTP request under two saved pentest sessions to spot IDOR / broken access control",
   "type": "module",
@@ -10,13 +10,23 @@
     "./server": "./src/index.ts"
   },
   "files": [
-    "src"
+    "src",
+    "LICENSE",
+    "readme"
   ],
+  "peerDependencies": {
+    "@opencode/plugin": ">=2",
+    "effect": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode/plugin": { "optional": true },
+    "effect": { "optional": true }
+  },
   "scripts": {
     "test": "bun test"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/NoNFake/auth-diff-plugin.git"
+    "url": "git+https://github.com/NoNFake/qwm-auth-diff.git"
   }
 }
