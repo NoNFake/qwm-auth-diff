@@ -10,6 +10,7 @@ const evidence = path.join(root, "evidence")
 const dbFile = path.join(evidence, "evidence.db")
 
 let server: ReturnType<typeof Bun.serve>
+let crossHostCookie: string | null | undefined
 
 function connect() {
   const db = new Database(dbFile)
@@ -30,6 +31,7 @@ beforeAll(() => {
   fs.mkdirSync(evidence, { recursive: true })
   server = Bun.serve({
     port: 0,
+    hostname: "0.0.0.0",
     fetch(request) {
       const url = new URL(request.url)
       if (url.pathname === "/same") {
@@ -39,6 +41,19 @@ beforeAll(() => {
         return (request.headers.get("cookie") ?? "").includes("role=admin")
           ? Response.json({ id: 1042, owner: "alice" })
           : new Response("forbidden", { status: 403 })
+      }
+      if (url.pathname === "/redirect-in") {
+        return new Response(null, { status: 302, headers: { location: "/same" } })
+      }
+      if (url.pathname === "/redirect-out") {
+        return new Response(null, { status: 302, headers: { location: `http://localhost:${url.port}/same` } })
+      }
+      if (url.pathname === "/redirect-cross") {
+        return new Response(null, { status: 302, headers: { location: `http://127.0.0.2:${url.port}/cross-target` } })
+      }
+      if (url.pathname === "/cross-target") {
+        crossHostCookie = request.headers.get("cookie")
+        return Response.json({ id: 1042, owner: "alice", total: 99 })
       }
       return new Response("not found", { status: 404 })
     },
@@ -178,6 +193,37 @@ describe("runAuthDiff", () => {
       { directory: root },
     )
     expect(result.metadata.verdict).toBe("BLOCKED")
+  })
+
+  test("follows an in-scope redirect", async () => {
+    const result = await runAuthDiff(
+      { url: "/redirect-in", sessionA: "admin", sessionB: "user" },
+      { directory: root },
+    )
+    expect(result.metadata.verdict).toBe("LIKELY_BYPASS")
+    expect(result.output).toContain(`A final: http://127.0.0.1:${server.port}/same`)
+    expect(result.output).toContain("same redirect target")
+  })
+
+  test("does not forward session cookies across hosts on redirect", async () => {
+    crossHostCookie = undefined
+    const result = await runAuthDiff(
+      { url: "/redirect-cross", sessionA: "admin", sessionB: "user" },
+      { directory: root },
+    )
+    expect(result.metadata.verdict).toBe("LIKELY_BYPASS")
+    expect(crossHostCookie).toBeNull()
+  })
+
+  test("refuses an out-of-scope redirect without following it", async () => {
+    const before = findingCount()
+    const result = await runAuthDiff(
+      { url: "/redirect-out", sessionA: "admin", sessionB: "user" },
+      { directory: root },
+    )
+    expect(result.metadata.verdict).toBe("ERROR")
+    expect(result.output).toContain("blocked by pentest scope")
+    expect(findingCount()).toBe(before)
   })
 
   test("refuses targets outside the configured scope", async () => {

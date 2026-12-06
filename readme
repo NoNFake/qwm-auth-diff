@@ -128,6 +128,10 @@ Scope and safety
 * Refuses to send requests unless `pentest.enabled` is true and
   the target matches `pentest.scope` (domains, cidrs, ports).
   An empty scope blocks everything.
+* Redirects are followed only while the next URL stays inside the
+  scope; a redirect to another host is refused and reported as ERROR.
+  Session cookies and auth headers are not forwarded to a different
+  host, matching browser behavior.
 * Uses `pentest.proxy` when set. For Burp:
   "proxy": "http://127.0.0.1:8089"
 * TLS verification is skipped only when a proxy is configured,

@@ -37,6 +37,7 @@ export interface Probe {
   readonly headers: Record<string, string>
   readonly elapsed: number
   readonly error?: string
+  readonly finalUrl?: string
 }
 
 export type Verdict = "LIKELY_BYPASS" | "BLOCKED" | "DIFF" | "ERROR"
@@ -299,13 +300,25 @@ function hasHeader(headers: Record<string, string>, name: string): boolean {
   return Object.keys(headers).some((key) => key.toLowerCase() === target)
 }
 
+const CREDENTIAL_HEADERS = new Set(["cookie", "authorization", "proxy-authorization", "x-api-key"])
+
 function requestHeaders(
   session: Session | undefined,
   extra: Record<string, string> | undefined,
   body: string | undefined,
+  sameHost: boolean,
 ): Record<string, string> {
-  const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...(session?.headers ?? {}), ...(extra ?? {}) }
-  if (session?.cookies && !hasHeader(headers, "cookie")) headers["Cookie"] = session.cookies
+  const headers: Record<string, string> = {
+    "User-Agent": USER_AGENT,
+    ...(sameHost ? (session?.headers ?? {}) : {}),
+    ...(extra ?? {}),
+  }
+  if (!sameHost) {
+    for (const key of Object.keys(headers)) {
+      if (CREDENTIAL_HEADERS.has(key.toLowerCase())) delete headers[key]
+    }
+  }
+  if (sameHost && session?.cookies && !hasHeader(headers, "cookie")) headers["Cookie"] = session.cookies
   if (body !== undefined && !hasHeader(headers, "content-type")) {
     const trimmed = body.trimStart()
     headers["Content-Type"] =
@@ -314,6 +327,9 @@ function requestHeaders(
   return headers
 }
 
+const REDIRECT_CODES = new Set([301, 302, 303, 307, 308])
+const MAX_REDIRECTS = 5
+
 async function probe(
   url: string,
   method: string,
@@ -321,29 +337,85 @@ async function probe(
   session: Session | undefined,
   headers: Record<string, string> | undefined,
   proxy: string | undefined,
+  scope: Scope,
 ): Promise<Probe> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
   const started = Date.now()
+  let target = url
+  let currentMethod = method
+  let currentBody = body
+  const sessionHost = new URL(url).hostname
   try {
-    const response = await fetch(url, {
-      method,
-      headers: requestHeaders(session, headers, body),
-      ...(method === "GET" || method === "HEAD" ? {} : { body }),
-      signal: controller.signal,
-      ...(proxy ? { proxy, tls: { rejectUnauthorized: false } } : {}),
-    } as RequestInit)
-    const text = await response.text()
-    const responseHeaders: Record<string, string> = {}
-    response.headers.forEach((value, key) => {
-      responseHeaders[key.toLowerCase()] = value
-    })
-    return {
-      status: response.status,
-      body: text.slice(0, BODY_LIMIT),
-      length: Buffer.byteLength(text, "utf-8"),
-      headers: responseHeaders,
-      elapsed: Date.now() - started,
+    for (let hop = 0; ; hop += 1) {
+      const sameHost = new URL(target).hostname === sessionHost
+      const response = await fetch(target, {
+        method: currentMethod,
+        headers: requestHeaders(session, headers, currentBody, sameHost),
+        ...(currentMethod === "GET" || currentMethod === "HEAD" ? {} : { body: currentBody }),
+        redirect: "manual",
+        signal: controller.signal,
+        ...(proxy ? { proxy, tls: { rejectUnauthorized: false } } : {}),
+      } as RequestInit)
+      const responseHeaders: Record<string, string> = {}
+      response.headers.forEach((value, key) => {
+        responseHeaders[key.toLowerCase()] = value
+      })
+      const location = response.headers.get("location")
+      if (!REDIRECT_CODES.has(response.status) || !location) {
+        const text = await response.text()
+        return {
+          status: response.status,
+          body: text.slice(0, BODY_LIMIT),
+          length: Buffer.byteLength(text, "utf-8"),
+          headers: responseHeaders,
+          elapsed: Date.now() - started,
+          ...(target !== url ? { finalUrl: target } : {}),
+        }
+      }
+      let next: URL
+      try {
+        next = new URL(location, target)
+      } catch {
+        return {
+          status: 0,
+          body: "",
+          length: 0,
+          headers: responseHeaders,
+          elapsed: Date.now() - started,
+          error: `invalid redirect location: ${truncate(location, 200)}`,
+        }
+      }
+      const check = checkScope(scope, next)
+      if (!check.allowed) {
+        return {
+          status: 0,
+          body: "",
+          length: 0,
+          headers: responseHeaders,
+          elapsed: Date.now() - started,
+          error: `redirect to ${next.href} blocked by pentest scope: ${check.reason}`,
+        }
+      }
+      if (hop >= MAX_REDIRECTS) {
+        return {
+          status: 0,
+          body: "",
+          length: 0,
+          headers: responseHeaders,
+          elapsed: Date.now() - started,
+          error: `too many redirects (limit ${MAX_REDIRECTS})`,
+        }
+      }
+      if (
+        response.status === 303 ||
+        ((response.status === 301 || response.status === 302) && currentMethod !== "GET" && currentMethod !== "HEAD")
+      ) {
+        currentMethod = "GET"
+        currentBody = undefined
+      }
+      await response.body?.cancel()
+      target = next.href
     }
   } catch (error) {
     return {
@@ -638,8 +710,8 @@ export async function runAuthDiff(params: AuthDiffParams, ctx: { directory: stri
   const method = (params.method ?? "GET").toUpperCase()
   const proxy = params.proxy ?? config.proxy
   const [responseA, responseB] = await Promise.all([
-    probe(urlA, method, params.body, sessionA, params.headers, proxy),
-    probe(urlB, method, params.body, sessionB, params.headers, proxy),
+    probe(urlA, method, params.body, sessionA, params.headers, proxy, config.scope),
+    probe(urlB, method, params.body, sessionB, params.headers, proxy, config.scope),
   ])
   const comparison = compareResponses(responseA, responseB)
 
@@ -654,6 +726,8 @@ export async function runAuthDiff(params: AuthDiffParams, ctx: { directory: stri
     `via: ${redactProxy(proxy) ?? "direct"}`,
   ]
 
+  if (responseA.finalUrl) lines.push(`A final: ${responseA.finalUrl}`)
+  if (responseB.finalUrl) lines.push(`B final: ${responseB.finalUrl}`)
   if (responseA.error) lines.push(`A error: ${responseA.error}`)
   if (responseB.error) lines.push(`B error: ${responseB.error}`)
   if (comparison.differences.length) {
@@ -685,6 +759,11 @@ export async function runAuthDiff(params: AuthDiffParams, ctx: { directory: stri
 
   lines.push("")
   if (comparison.verdict === "LIKELY_BYPASS") {
+    if (responseA.finalUrl && responseA.finalUrl === responseB.finalUrl) {
+      lines.push(
+        "Note: both sessions ended at the same redirect target; if it is a login or error page, this is not a bypass.",
+      )
+    }
     lines.push(
       "Verdict: LIKELY_BYPASS — session B received a successful response with a body similar to session A.",
       "This is a heuristic lead, not a confirmed finding. Verify manually: does B legitimately own this resource? Try a write/side effect if the endpoint allows it.",
