@@ -29,6 +29,22 @@ Burp sees both requests in HTTP history. Targets outside
 Install
 ------------------------
 
+Install from npm:
+
+fuckcode plugin add @nonfake/qwm-auth-diff
+
+Or add the package to `~/.config/fuckcode/fuckcode.jsonc`
+(or a project `fuckcode.jsonc` / `opencode.jsonc`):
+
+"plugins": ["@nonfake/qwm-auth-diff"]
+
+No global `npm install` is needed: FuckCode/OpenCode loads the
+package and provides `effect` and `@opencode/plugin`.
+
+
+Install from a clone
+------------------------
+
 Clone the repo somewhere permanent:
 
 git clone https://github.com/NoNFake/qwm-auth-diff.git
@@ -46,8 +62,7 @@ the host's `effect` and `@opencode/plugin` modules.
 
 `fuckcode plugin add` accepts only npm or git package
 specifiers, not local paths. Use the config entry above for a
-clone, or `fuckcode plugin add github:NoNFake/qwm-auth-diff`
-after the repo is published.
+clone, or `fuckcode plugin add github:NoNFake/qwm-auth-diff`.
 
 
 Sessions
