@@ -1,4 +1,4 @@
-Auth Diff
+qwm-auth-diff
 ------------------------
 
 [!] Read first
@@ -31,14 +31,14 @@ Install
 
 Clone the repo somewhere permanent:
 
-git clone https://github.com/NoNFake/auth-diff-plugin.git
-cd auth-diff-plugin
+git clone https://github.com/NoNFake/qwm-auth-diff.git
+cd qwm-auth-diff
 
 Add the directory to `~/.config/fuckcode/fuckcode.jsonc`
 (or the project's own fuckcode.jsonc):
 
 "plugins": [
-  "/absolute/path/to/auth-diff-plugin"
+  "/absolute/path/to/qwm-auth-diff"
 ]
 
 Restart FuckCode. The plugin has no npm dependencies: it uses
@@ -46,7 +46,7 @@ the host's `effect` and `@opencode/plugin` modules.
 
 `fuckcode plugin add` accepts only npm or git package
 specifiers, not local paths. Use the config entry above for a
-clone, or `fuckcode plugin add github:NoNFake/auth-diff-plugin`
+clone, or `fuckcode plugin add github:NoNFake/qwm-auth-diff`
 after the repo is published.
 
 
